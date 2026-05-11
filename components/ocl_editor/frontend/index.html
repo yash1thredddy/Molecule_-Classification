@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCL Editor</title>
+  <style>
+    :root {
+      --bg: #FFFFFF;
+      --surface: #FFFFFF;
+      --border: #E5E7EB;
+      --border-strong: #D1D5DB;
+      --text: #111827;
+      --muted: #6B7280;
+      --primary: #2563EB;
+      --primary-hover: #1D4ED8;
+      --primary-fg: #FFFFFF;
+      --disabled-bg: #F3F4F6;
+      --disabled-fg: #9CA3AF;
+      --invalid: #DC2626;
+      --invalid-bg: #FEF2F2;
+      --focus: #93C5FD;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif;
+      font-size: 14px;
+    }
+    #root {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 0;
+    }
+    .canvas-wrap {
+      width: 100%;
+      height: 400px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      overflow: hidden;
+      position: relative;
+    }
+    #canvas {
+      width: 100%;
+      height: 100%;
+    }
+    .canvas-loading {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--muted);
+      font-size: 12px;
+      pointer-events: none;
+    }
+    .input-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .input-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .input-label .hint {
+      font-weight: 400;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .input-label .invalid-flag {
+      color: var(--invalid);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    #smiles-input {
+      width: 100%;
+      min-height: 64px;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+      transition: border-color 120ms ease, box-shadow 120ms ease;
+    }
+    #smiles-input::placeholder { color: var(--disabled-fg); }
+    #smiles-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+    #smiles-input.invalid {
+      border-color: var(--invalid);
+      background: var(--invalid-bg);
+    }
+    #classify-btn {
+      width: 100%;
+      padding: 10px 16px;
+      border: 1px solid var(--primary);
+      border-radius: 8px;
+      background: var(--primary);
+      color: var(--primary-fg);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 120ms ease, transform 60ms ease;
+      font-family: inherit;
+    }
+    #classify-btn:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+    #classify-btn:active:not(:disabled) { transform: translateY(1px); }
+    #classify-btn:disabled {
+      background: var(--disabled-bg);
+      border-color: var(--border-strong);
+      color: var(--disabled-fg);
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <div class="canvas-wrap">
+      <div id="canvas"></div>
+      <div class="canvas-loading" id="canvas-loading">Loading editor…</div>
+    </div>
+    <div class="input-row">
+      <div class="input-label">
+        <span>SMILES, InChI, or InChIKey</span>
+        <span class="hint" id="input-hint">type or paste — drawing in the canvas updates this automatically</span>
+      </div>
+      <textarea
+        id="smiles-input"
+        spellcheck="false"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        placeholder="e.g. CC(=O)Oc1ccccc1C(=O)O"
+      ></textarea>
+    </div>
+    <button id="classify-btn" type="button" disabled>Classify</button>
+  </div>
+
+  <script type="module">
+    // OCL v9 is ESM-only — import directly (jsdelivr serves ESM bundles).
+    // The CanvasEditor API (v9.x) gives per-stroke OnChange events with an
+    // `isUserEvent` flag, which is the load-bearing detail for two-way sync
+    // without echo loops between the canvas and the SMILES text box.
+    import { CanvasEditor, Molecule } from "https://cdn.jsdelivr.net/npm/openchemlib@9.22.1/dist/openchemlib.js";
+
+    // ---------------- Streamlit component protocol -----------------------
+    const POST = (type, data) => window.parent.postMessage(
+      Object.assign({ isStreamlitMessage: true, type }, data || {}), "*"
+    );
+    const sendValue = (value) => POST("streamlit:setComponentValue", {
+      value: value, dataType: "json"
+    });
+    const setHeight = (h) => POST("streamlit:setFrameHeight", { height: h });
+
+    // ---------------- DOM refs ------------------------------------------
+    const canvasContainer = document.getElementById("canvas");
+    const canvasLoading = document.getElementById("canvas-loading");
+    const input = document.getElementById("smiles-input");
+    const button = document.getElementById("classify-btn");
+    const inputHint = document.getElementById("input-hint");
+
+    // ---------------- State ---------------------------------------------
+    const INCHIKEY_RE = /^[A-Z]{14}-[A-Z]{10}-[A-Z]$/;
+    let editor = null;
+    let isClassifying = false;        // disable button during classify
+    let lastAppliedInitial = null;    // dedupe initial_smiles re-applies
+    let suppressInputDispatch = false;  // ignore text-box events during programmatic writes
+    let suppressCanvasDispatch = false; // ignore canvas events during programmatic writes
+
+    // ---------------- Helpers -------------------------------------------
+    function classifyInput(value) {
+      const v = (value || "").trim();
+      if (!v) return { kind: "empty" };
+      if (INCHIKEY_RE.test(v)) return { kind: "inchikey" };
+      if (v.toLowerCase().startsWith("inchi=")) return { kind: "inchi" };
+      return { kind: "smiles" };
+    }
+
+    function setInputValidity(state) {
+      input.classList.toggle("invalid", state === "invalid");
+      if (state === "invalid") {
+        inputHint.classList.add("invalid-flag");
+        inputHint.textContent = "invalid SMILES — keep typing or draw in the canvas";
+      } else if (state === "inchi" || state === "inchikey") {
+        inputHint.classList.remove("invalid-flag");
+        inputHint.textContent = "InChI/InChIKey — canvas will populate after Classify";
+      } else {
+        inputHint.classList.remove("invalid-flag");
+        inputHint.textContent = "type or paste — drawing in the canvas updates this automatically";
+      }
+    }
+
+    function clearEditorMolecule() {
+      if (!editor) return;
+      try { editor.clearAll(); } catch (_) {}
+    }
+
+    // ---------------- Sync: text box → canvas ----------------------------
+    function syncInputToCanvas() {
+      if (!editor) return;
+      const value = input.value;
+      const classified = classifyInput(value);
+      if (classified.kind === "empty") {
+        setInputValidity("ok");
+        suppressCanvasDispatch = true;
+        clearEditorMolecule();
+        suppressCanvasDispatch = false;
+        return;
+      }
+      if (classified.kind === "inchikey" || classified.kind === "inchi") {
+        setInputValidity(classified.kind);
+        return; // Canvas can't render these locally; leave it as-is.
+      }
+      // SMILES — attempt parse and draw
+      try {
+        const mol = Molecule.fromSmiles(value.trim());
+        suppressCanvasDispatch = true;
+        editor.setMolecule(mol);
+        suppressCanvasDispatch = false;
+        setInputValidity("ok");
+      } catch (e) {
+        setInputValidity("invalid");
+      }
+    }
+
+    // ---------------- Sync: canvas → text box ----------------------------
+    function syncCanvasToInput(event) {
+      // event.isUserEvent gates programmatic-write echoes — without this guard,
+      // setMolecule() below would echo through onChange and clobber the text
+      // box mid-edit.
+      if (event && !event.isUserEvent) return;
+      if (suppressCanvasDispatch) return;
+      try {
+        const mol = editor.getMolecule();
+        let smiles = "";
+        try { smiles = mol.toIsomericSmiles(); }
+        catch (_) { smiles = mol.toSmiles ? mol.toSmiles() : ""; }
+        suppressInputDispatch = true;
+        input.value = smiles;
+        suppressInputDispatch = false;
+        setInputValidity("ok");
+        updateButtonState();
+      } catch (e) {
+        // Editor in an invalid intermediate state — ignore.
+      }
+    }
+
+    // ---------------- Classify trigger -----------------------------------
+    function onClassify() {
+      if (isClassifying) return;
+      const raw = input.value.trim();
+      if (!raw) return;
+      // Date.now() as commit_id is monotonic AND unique even across iframe
+      // recreations — Python compares to its last_commit_id and runs only on
+      // strictly newer values.
+      sendValue({ raw: raw, commit_id: Date.now() });
+    }
+
+    function updateButtonState() {
+      const hasInput = input.value.trim().length > 0;
+      button.disabled = !hasInput || isClassifying || !editor;
+    }
+
+    // ---------------- Wiring ---------------------------------------------
+    input.addEventListener("input", function () {
+      if (suppressInputDispatch) return;
+      syncInputToCanvas();
+      updateButtonState();
+    });
+    input.addEventListener("keydown", function (e) {
+      // Ctrl/Cmd+Enter submits — Classify shortcut.
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        onClassify();
+      }
+    });
+    button.addEventListener("click", onClassify);
+
+    // ---------------- OCL bootstrap --------------------------------------
+    function initEditor() {
+      try {
+        editor = new CanvasEditor(canvasContainer, { initialMode: "molecule" });
+        editor.setOnChangeListener(syncCanvasToInput);
+        canvasLoading.style.display = "none";
+      } catch (e) {
+        canvasLoading.textContent = "Editor failed to initialise: " + (e && e.message || e);
+        return;
+      }
+      // If initial_smiles arrived from Streamlit before the editor was ready,
+      // applyArgs deferred it; apply it now.
+      if (lastAppliedInitial !== null && lastAppliedInitial !== "") {
+        try {
+          const mol = Molecule.fromSmiles(lastAppliedInitial);
+          suppressCanvasDispatch = true;
+          editor.setMolecule(mol);
+          suppressCanvasDispatch = false;
+          suppressInputDispatch = true;
+          input.value = lastAppliedInitial;
+          suppressInputDispatch = false;
+        } catch (_) {}
+      }
+      updateButtonState();
+    }
+
+    // ---------------- Streamlit data plumbing ----------------------------
+    function applyArgs(args) {
+      const newInitial = (args && typeof args.initial_smiles === "string") ? args.initial_smiles : "";
+      const newClassifying = !!(args && args.is_classifying);
+      const placeholder = (args && typeof args.placeholder === "string") ? args.placeholder : null;
+
+      if (placeholder !== null) input.placeholder = placeholder;
+
+      // Re-apply initial_smiles only if it differs from the last applied value —
+      // every rerun would otherwise clobber the user's in-progress edits.
+      if (newInitial !== lastAppliedInitial) {
+        lastAppliedInitial = newInitial;
+        if (editor) {
+          if (newInitial) {
+            try {
+              const mol = Molecule.fromSmiles(newInitial);
+              suppressCanvasDispatch = true;
+              editor.setMolecule(mol);
+              suppressCanvasDispatch = false;
+            } catch (_) {}
+          } else {
+            suppressCanvasDispatch = true;
+            clearEditorMolecule();
+            suppressCanvasDispatch = false;
+          }
+        }
+        suppressInputDispatch = true;
+        input.value = newInitial;
+        suppressInputDispatch = false;
+        setInputValidity(newInitial ? classifyInput(newInitial).kind : "ok");
+      }
+
+      if (newClassifying !== isClassifying) {
+        isClassifying = newClassifying;
+        button.textContent = isClassifying ? "Classifying…" : "Classify";
+      }
+      updateButtonState();
+    }
+
+    window.addEventListener("message", function (event) {
+      if (!event.data || event.data.type !== "streamlit:render") return;
+      applyArgs(event.data.args || {});
+    });
+
+    // Boot — module imports are awaited above; both Molecule and CanvasEditor
+    // are guaranteed defined here.
+    initEditor();
+    POST("streamlit:componentReady", { apiVersion: 1 });
+    // 400 canvas + 12 gap + ~88 input (label + textarea) + 12 gap + 40 btn
+    setHeight(556);
+  </script>
+</body>
+</html>
