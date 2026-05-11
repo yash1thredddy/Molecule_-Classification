@@ -1,15 +1,20 @@
-# Streamlit config — locked light theme.
+# Streamlit config — light theme locked end-to-end.
 #
-# Rationale: Dark/light theme switching causes text-color edge cases in
+# Rationale: dark/light theme switching causes text-color edge cases in
 # embedded HTML (st.html), Plotly charts, and column_config formatters.
-# Locking light avoids that whole class of bug. If a future session wants
-# dark mode, it must explicitly verify every embedded HTML/JS/Plotly surface
-# under both themes.
+# Every color is set explicitly here so Streamlit never auto-applies dark
+# tints, even on systems with `prefers-color-scheme: dark`.
 
 [theme]
 base = "light"
+primaryColor = "#FF4B4B"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F8FA"
+textColor = "#1F2937"
+font = "sans serif"
 
 [client]
 # Keep developer-friendly tracebacks during build-out; flip to "stacktrace"
 # (terse) before any deployment-quality use.
 showErrorDetails = "full"
+toolbarMode = "minimal"
