@@ -148,12 +148,14 @@ def parse_table(df: pd.DataFrame, column: str) -> list[ParsedMolecule]:
 # --------------------------------------------------------------------------- #
 
 # NBSP, zero-width space, ZWNJ, ZWJ, BOM, regular space (so multi-word headers compress)
-_ZERO_WIDTH = str.maketrans("", "", "\xa0​‌‍﻿ \t")
+_ZERO_WIDTH = str.maketrans("", "", "\xa0​‌‍﻿ \t_-.")
 
 
 def _normalize_header(col: str) -> str:
-    """Lowercase, strip surrounding whitespace, remove NBSP/zero-width/BOM chars,
-    and squash internal whitespace so "Compound Name" → "compoundname"."""
+    """Lowercase, strip surrounding whitespace, and remove NBSP / zero-width /
+    BOM / space / tab / underscore / hyphen / period so all of "Compound Name",
+    "compound_name", "compound-name", and "Inchi.Key" collapse to the same
+    canonical form before being matched against the variant sets."""
     return col.strip().translate(_ZERO_WIDTH).lower()
 
 
@@ -161,19 +163,87 @@ def _normalize_header(col: str) -> str:
 # Task 2.2 — ColumnMapping dataclass + detect_column_mappings
 # --------------------------------------------------------------------------- #
 
+# Variants are matched against the normalized header (lowercase, spaces /
+# underscores / hyphens / periods stripped). So `compound_name`, `Compound Name`,
+# and `compound.name` all reduce to `compoundname` before matching.
 _NAME_VARIANTS = {
+    # generic
+    "name",
     "compoundname",
     "compound",
-    "name",
     "molecule",
     "moleculename",
     "molname",
+    "mol",
     "title",
+    "label",
+    "item",
+    # identifiers commonly used as the row label
     "id",
+    "identifier",
+    "compoundid",
+    "molid",
+    "moleculeid",
+    "rowid",
+    # IUPAC / preferred / common names
+    "iupacname",
+    "iupac",
+    "preferredname",
+    "prefname",
+    "commonname",
+    "tradename",
+    "displayname",
+    # database-export columns
+    "cid",
+    "pubchemcid",
+    "chemblid",
+    "drugbankid",
+    "casnumber",
+    "cas",
+    # drug naming
+    "drug",
+    "drugname",
+    # synonyms
+    "synonym",
+    "synonyms",
+    "syn",
+    "alias",
 }
-_SMILES_VARIANTS = {"smiles", "canonicalsmiles", "smi", "structure", "molsmiles"}
-_INCHI_VARIANTS = {"inchi", "standardinchi"}
-_INCHIKEY_VARIANTS = {"inchikey", "inchikeystandard", "standardinchikey", "inchi_key"}
+_SMILES_VARIANTS = {
+    "smiles",
+    "smile",  # common typo / singular
+    "smi",
+    "smilescode",
+    "smilesstring",
+    "smilesnotation",
+    "canonicalsmiles",
+    "canonsmiles",
+    "canonsmi",
+    "canonical",
+    "isomericsmiles",
+    "isomeric",
+    "structure",
+    "molsmiles",
+    "molecularsmiles",
+}
+_INCHI_VARIANTS = {
+    "inchi",
+    "standardinchi",
+    "inchistring",
+    "fullinchi",
+    "inchimain",
+    "standardizedinchi",
+    "molinchi",
+}
+_INCHIKEY_VARIANTS = {
+    "inchikey",
+    "standardinchikey",
+    "inchikeystandard",
+    "standardizedinchikey",
+    "molinchikey",
+    # Deliberately do NOT match bare "key" — too generic and would false-match
+    # unrelated primary-key columns. All variants must include "inchi".
+}
 
 
 @dataclass
