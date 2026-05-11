@@ -49,10 +49,10 @@ CLASSIFIER_CONCURRENCY = 4
 
 # ClassyFire triple-endpoint rotation (revised 2026-05-10 per Phase 0 gate 2).
 # Fiehn lab primary, GNPS fallback 1, WishartLab fallback 2.
-_CLASSYFIRE_FIEHN   = "https://cfb.fiehnlab.ucdavis.edu/entities/{key}.json"
-_CLASSYFIRE_GNPS    = "https://gnps-classyfire.ucsd.edu/entities/{key}.json"
+_CLASSYFIRE_FIEHN = "https://cfb.fiehnlab.ucdavis.edu/entities/{key}.json"
+_CLASSYFIRE_GNPS = "https://gnps-classyfire.ucsd.edu/entities/{key}.json"
 _CLASSYFIRE_WISHART = "http://classyfire.wishartlab.com/entities/{key}.json"
-_NPCLASSIFIER_URL   = "https://npclassifier.gnps2.org/classify"
+_NPCLASSIFIER_URL = "https://npclassifier.gnps2.org/classify"
 
 
 # --------------------------------------------------------------------------- #
@@ -92,7 +92,12 @@ _circuits: dict[str, dict] = {}
 
 
 def _make_circuit(threshold: int = 3, cooldown: int = 300) -> dict:
-    return {"failures": 0, "open_until": 0.0, "threshold": threshold, "cooldown": cooldown}
+    return {
+        "failures": 0,
+        "open_until": 0.0,
+        "threshold": threshold,
+        "cooldown": cooldown,
+    }
 
 
 def _get_circuit(endpoint: str) -> dict:
@@ -148,8 +153,11 @@ def _classifier_retry(max_attempts: int = 5):
 # Async I/O functions
 # --------------------------------------------------------------------------- #
 
+
 @_classifier_retry()
-async def _classyfire_request(client: httpx.AsyncClient, url: str) -> dict | object | None:
+async def _classyfire_request(
+    client: httpx.AsyncClient, url: str
+) -> dict | object | None:
     """Single-endpoint request. Returns dict on 200, _RATE_LIMITED sentinel on 429/503,
     None on 404, raises on other 5xx (handled by tenacity)."""
     t0 = time.perf_counter()
@@ -170,8 +178,8 @@ async def get_classyfire_classification(
     """Triple-endpoint rotation with per-endpoint circuit breakers.
     Order: Fiehn lab → GNPS (self-signed TLS, verify=False) → WishartLab."""
     endpoints = (
-        (_CLASSYFIRE_FIEHN,   "classyfire_fiehn",   False),
-        (_CLASSYFIRE_GNPS,    "classyfire_gnps",    True),   # needs verify=False
+        (_CLASSYFIRE_FIEHN, "classyfire_fiehn", False),
+        (_CLASSYFIRE_GNPS, "classyfire_gnps", True),  # needs verify=False
         (_CLASSYFIRE_WISHART, "classyfire_wishart", False),
     )
     for url_template, label, needs_insecure in endpoints:
@@ -198,7 +206,7 @@ async def get_classyfire_classification(
             _record_failure(circuit)
             continue
         _record_success(circuit)
-        if data is not None:
+        if isinstance(data, dict):
             return data
     return None
 
@@ -218,7 +226,7 @@ async def get_npclassifier_classification(
     smiles_preview = smiles[:50] + "..." if len(smiles) > 50 else smiles
 
     @_classifier_retry(max_attempts=max_retries)
-    async def _do_fetch() -> dict | None:
+    async def _do_fetch() -> dict | object | None:
         _start = time.time()
         response = await client.get(url, params={"smiles": smiles}, timeout=15)
         latency_ms = (time.time() - _start) * 1000
@@ -253,9 +261,10 @@ async def get_npclassifier_classification(
 
     try:
         result = await _do_fetch()
-        if result is not None:
+        if isinstance(result, dict):
             _record_success(circuit)
-        return result
+            return result
+        return None
     except Exception as exc:
         _record_failure(circuit)
         metrics.increment("api_calls_failed")
@@ -287,12 +296,14 @@ async def get_complete_classification(
         if services in ("both", "npclassifier") and smiles
         else _noop_none()
     )
-    cf_result, np_result = await asyncio.gather(cf_coro, np_coro, return_exceptions=True)
+    cf_result, np_result = await asyncio.gather(
+        cf_coro, np_coro, return_exceptions=True
+    )
 
     cf_data = cf_result if isinstance(cf_result, dict) else None
     np_data = np_result if isinstance(np_result, dict) else None
 
-    out = extract_classyfire_fields(cf_data)
+    out: dict[str, str | bool] = dict(extract_classyfire_fields(cf_data))
     # get_npclassifier_classification already returns the NP_* shaped dict (or None),
     # so we merge it directly. Fill defaults for keys that may be missing.
     out.update(np_data or {})
@@ -419,7 +430,7 @@ def get_classification_summary(classification: dict) -> str:
 
 async def classify_many(
     client: httpx.AsyncClient,
-    rows: Sequence[tuple[str, str]],   # (smiles, inchikey) pairs
+    rows: Sequence[tuple[str, str]],  # (smiles, inchikey) pairs
     services: ServiceSel = "both",
     on_progress: Callable[[int, int], None] | None = None,
 ) -> list[dict[str, str | bool]]:

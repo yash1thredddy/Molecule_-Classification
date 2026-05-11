@@ -83,7 +83,9 @@ async def _resolve_chunk_post(
         logger.warning("pubchem_post_failed err=%s n=%s", exc, len(chunk))
         return {k.upper(): None for k in chunk}
     if resp.status_code != 200:
-        logger.warning("pubchem_post_status status=%s n=%s", resp.status_code, len(chunk))
+        logger.warning(
+            "pubchem_post_status status=%s n=%s", resp.status_code, len(chunk)
+        )
         return {k.upper(): None for k in chunk}
     try:
         props_list = resp.json().get("PropertyTable", {}).get("Properties", [])
@@ -112,7 +114,7 @@ async def resolve_batch(
         sem = asyncio.Semaphore(PUBCHEM_CONCURRENCY)
         chunks = list(_chunked(keys_upper, PUBCHEM_BATCH_SIZE))
 
-        async def _one_chunk(chunk: list[str]):
+        async def _one_chunk(chunk: list[str]) -> dict[str, str | None]:
             async with sem:
                 return await _resolve_chunk_post(client, chunk)
 
@@ -121,12 +123,16 @@ async def resolve_batch(
             return_exceptions=True,
         )
         merged: dict[str, str | None] = {}
-        for chunk, result in zip(chunks, chunk_results):
-            if isinstance(result, BaseException):
-                logger.warning("pubchem_chunk_unexpected_failure err=%s n=%s", result, len(chunk))
+        for chunk, chunk_result in zip(chunks, chunk_results):
+            if isinstance(chunk_result, BaseException):
+                logger.warning(
+                    "pubchem_chunk_unexpected_failure err=%s n=%s",
+                    chunk_result,
+                    len(chunk),
+                )
                 merged.update({k.upper(): None for k in chunk})
             else:
-                merged.update(result)
+                merged.update(chunk_result)
         return merged
 
     # GET fallback
@@ -158,7 +164,9 @@ async def verify_batch_endpoint(client: httpx.AsyncClient) -> bool:
     result = await _resolve_chunk_post(client, probe)
     ok = any(v is not None for v in result.values())
     if not ok:
-        logger.warning("pubchem_batch_probe_failed — falling back to per-key GET for this session")
+        logger.warning(
+            "pubchem_batch_probe_failed — falling back to per-key GET for this session"
+        )
         _PUBCHEM_USE_BATCH = False
     return ok
 
@@ -172,9 +180,11 @@ def cached_resolve_one_factory():
     def cached_resolve_one(inchikey: str) -> str | None:
         """Sync wrapper for app-side single-key lookups. Spins up a one-shot client.
         For batch flows, call `resolve_batch` directly with a shared client."""
+
         async def _runner():
             async with httpx.AsyncClient() as client:
                 return await resolve_one(client, inchikey)
+
         return asyncio.run(_runner())
 
     return cached_resolve_one

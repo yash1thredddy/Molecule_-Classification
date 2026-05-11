@@ -56,7 +56,9 @@ def smiles_to_data_uri_factory():
     return smiles_to_data_uri
 
 
-def smiles_to_svg(smiles: str | None, width: int = 600, height: int = 500) -> str | None:
+def smiles_to_svg(
+    smiles: str | None, width: int = 600, height: int = 500
+) -> str | None:
     """Server-side SVG render. Used as fallback when the OpenChemLib CDN is
     unreachable in the browser."""
     if not smiles:

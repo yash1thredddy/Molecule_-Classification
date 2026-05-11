@@ -25,7 +25,7 @@ from rdkit import Chem
 from rdkit import RDLogger
 
 # Silence RDKit warnings for invalid parses (we surface our own errors).
-RDLogger.DisableLog("rdApp.*")
+RDLogger.DisableLog("rdApp.*")  # pyright: ignore[reportAttributeAccessIssue]
 
 InputType = Literal["smiles", "inchi", "inchikey", "unknown"]
 
@@ -44,7 +44,9 @@ class ParsedMolecule:
 
     @property
     def ok(self) -> bool:
-        return self.error is None and (self.smiles is not None or self.inchikey is not None)
+        return self.error is None and (
+            self.smiles is not None or self.inchikey is not None
+        )
 
 
 def detect_input_type(value: str) -> InputType:
@@ -63,7 +65,13 @@ def parse_molecule(value: str) -> ParsedMolecule:
     """Parse any of SMILES/InChI/InChIKey and return normalized (smiles, inchikey)."""
     raw = (value or "").strip()
     if not raw:
-        return ParsedMolecule(raw=raw, input_type="unknown", smiles=None, inchikey=None, error="empty input")
+        return ParsedMolecule(
+            raw=raw,
+            input_type="unknown",
+            smiles=None,
+            inchikey=None,
+            error="empty input",
+        )
 
     kind = detect_input_type(raw)
 
@@ -73,18 +81,34 @@ def parse_molecule(value: str) -> ParsedMolecule:
     if kind == "inchi":
         mol = Chem.MolFromInchi(raw)
         if mol is None:
-            return ParsedMolecule(raw=raw, input_type="inchi", smiles=None, inchikey=None, error="invalid InChI")
+            return ParsedMolecule(
+                raw=raw,
+                input_type="inchi",
+                smiles=None,
+                inchikey=None,
+                error="invalid InChI",
+            )
         smiles = Chem.MolToSmiles(mol)
         inchikey = Chem.MolToInchiKey(mol) or None
-        return ParsedMolecule(raw=raw, input_type="inchi", smiles=smiles, inchikey=inchikey)
+        return ParsedMolecule(
+            raw=raw, input_type="inchi", smiles=smiles, inchikey=inchikey
+        )
 
     # SMILES
     mol = Chem.MolFromSmiles(raw)
     if mol is None:
-        return ParsedMolecule(raw=raw, input_type="smiles", smiles=None, inchikey=None, error="invalid SMILES")
+        return ParsedMolecule(
+            raw=raw,
+            input_type="smiles",
+            smiles=None,
+            inchikey=None,
+            error="invalid SMILES",
+        )
     smiles = Chem.MolToSmiles(mol)
     inchikey = Chem.MolToInchiKey(mol) or None
-    return ParsedMolecule(raw=raw, input_type="smiles", smiles=smiles, inchikey=inchikey)
+    return ParsedMolecule(
+        raw=raw, input_type="smiles", smiles=smiles, inchikey=inchikey
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -111,7 +135,7 @@ def pick_input_column(df: pd.DataFrame) -> str | None:
     for cand in _CANDIDATE_COLS:
         if cand in lower_map:
             return lower_map[cand]
-    return df.columns[0] if len(df.columns) == 1 else None
+    return str(df.columns[0]) if len(df.columns) == 1 else None
 
 
 def parse_table(df: pd.DataFrame, column: str) -> list[ParsedMolecule]:
@@ -137,8 +161,16 @@ def _normalize_header(col: str) -> str:
 # Task 2.2 — ColumnMapping dataclass + detect_column_mappings
 # --------------------------------------------------------------------------- #
 
-_NAME_VARIANTS = {"compoundname", "compound", "name", "molecule", "moleculename",
-                  "molname", "title", "id"}
+_NAME_VARIANTS = {
+    "compoundname",
+    "compound",
+    "name",
+    "molecule",
+    "moleculename",
+    "molname",
+    "title",
+    "id",
+}
 _SMILES_VARIANTS = {"smiles", "canonicalsmiles", "smi", "structure", "molsmiles"}
 _INCHI_VARIANTS = {"inchi", "standardinchi"}
 _INCHIKEY_VARIANTS = {"inchikey", "inchikeystandard", "standardinchikey", "inchi_key"}
@@ -204,6 +236,7 @@ async def _rdkit_call(fn: Callable[..., _T], *args: object) -> _T:
 # Task 2.4 — ParsedRow dataclass + parse_row_with_mapping (sync)
 # --------------------------------------------------------------------------- #
 
+
 @dataclass
 class ParsedRow:
     smiles: str | None = None
@@ -234,7 +267,8 @@ def parse_row_with_mapping(row: pd.Series, mapping: ColumnMapping) -> ParsedRow:
             return ParsedRow(
                 smiles=Chem.MolToSmiles(mol),
                 inchikey=Chem.MolToInchiKey(mol),
-                source="smiles", name=name,
+                source="smiles",
+                name=name,
             )
 
     if mapping.inchi_col and not _is_blank(row.get(mapping.inchi_col)):
@@ -244,7 +278,8 @@ def parse_row_with_mapping(row: pd.Series, mapping: ColumnMapping) -> ParsedRow:
             return ParsedRow(
                 smiles=Chem.MolToSmiles(mol),
                 inchikey=Chem.MolToInchiKey(mol),
-                source="inchi", name=name,
+                source="inchi",
+                name=name,
             )
 
     if mapping.inchikey_col and not _is_blank(row.get(mapping.inchikey_col)):
@@ -259,7 +294,10 @@ def parse_row_with_mapping(row: pd.Series, mapping: ColumnMapping) -> ParsedRow:
 # Task 2.5 — parse_row_with_mapping_async
 # --------------------------------------------------------------------------- #
 
-async def parse_row_with_mapping_async(row: pd.Series, mapping: ColumnMapping) -> ParsedRow:
+
+async def parse_row_with_mapping_async(
+    row: pd.Series, mapping: ColumnMapping
+) -> ParsedRow:
     """Async variant — wraps each RDKit call in `_rdkit_call` so a pathological
     structure cannot block the event loop. Use in batch flows; the single-molecule
     flow uses the sync version directly."""
@@ -301,6 +339,7 @@ async def parse_row_with_mapping_async(row: pd.Series, mapping: ColumnMapping) -
 # Task 2.6 — parse_table_with_mapping
 # --------------------------------------------------------------------------- #
 
+
 async def parse_table_with_mapping(
     df: pd.DataFrame, mapping: ColumnMapping
 ) -> list[ParsedRow]:
@@ -312,8 +351,12 @@ async def parse_table_with_mapping(
     results = await asyncio.gather(*coros, return_exceptions=True)
     out: list[ParsedRow] = []
     for r in results:
-        if isinstance(r, Exception):
-            out.append(ParsedRow(source="none", parse_error=f"unexpected: {type(r).__name__}: {r}"))
+        if isinstance(r, BaseException):
+            out.append(
+                ParsedRow(
+                    source="none", parse_error=f"unexpected: {type(r).__name__}: {r}"
+                )
+            )
         else:
             out.append(r)
     return out
@@ -322,6 +365,7 @@ async def parse_table_with_mapping(
 # --------------------------------------------------------------------------- #
 # Task 2.7 — file_signature
 # --------------------------------------------------------------------------- #
+
 
 def file_signature(file_bytes: bytes) -> str:
     """SHA-1 of first 64 KB. Cheap on big XLSX, collision-safe for distinct content.

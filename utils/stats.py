@@ -10,8 +10,14 @@ def compute_summary(result_df: pd.DataFrame) -> dict:
     """Headline metrics for the metric-tile row."""
     total = len(result_df)
     if total == 0:
-        return {"total": 0, "classified": 0, "failed": 0,
-                "cf_coverage": 0.0, "np_coverage": 0.0, "np_ratio": 0.0}
+        return {
+            "total": 0,
+            "classified": 0,
+            "failed": 0,
+            "cf_coverage": 0.0,
+            "np_coverage": 0.0,
+            "np_ratio": 0.0,
+        }
 
     failed_mask = result_df["Status"].astype(str).str.startswith("✗")
     failed = int(failed_mask.sum())
@@ -37,7 +43,7 @@ def classyfire_hierarchy(result_df: pd.DataFrame) -> pd.DataFrame:
     its higher levels, not to a fake 'empty' leaf.
     """
     levels = ["CF: Kingdom", "CF: Superclass", "CF: Class", "CF: Subclass"]
-    counts: dict[tuple, int] = {}
+    counts: dict[tuple[str, ...], int] = {}
 
     for _, row in result_df.iterrows():
         path: list[str] = []
@@ -49,10 +55,15 @@ def classyfire_hierarchy(result_df: pd.DataFrame) -> pd.DataFrame:
             counts[tuple(path)] = counts.get(tuple(path), 0) + 1
 
     nodes = []
-    for path, value in counts.items():
-        node_id = " / ".join(path)
-        parent_id = " / ".join(path[:-1]) if len(path) > 1 else ""
-        nodes.append({"id": node_id, "parent": parent_id, "label": path[-1], "value": value})
+    for node_path, value in counts.items():
+        if not node_path:
+            continue
+        node_id = " / ".join(node_path)
+        parent_id = " / ".join(node_path[:-1]) if len(node_path) > 1 else ""
+        last_label = node_path[len(node_path) - 1]
+        nodes.append(
+            {"id": node_id, "parent": parent_id, "label": last_label, "value": value}
+        )
     return pd.DataFrame(nodes)
 
 
@@ -80,9 +91,9 @@ def compound_type_breakdown(result_df: pd.DataFrame) -> dict:
     """Donut-friendly 3-state collapse with hover-breakdown for Unknown."""
     s = result_df["Compound Type"].astype(str)
     np_count = int((s == "Natural Product").sum())
-    syn_count = int(s.isin(["Synthetic", "Synthetic (CF inferred)"]).sum())
+    syn_count = int(s.isin(["Synthetic", "Synthetic (CF inferred)"]).sum())  # pyright: ignore[reportArgumentType]
     unk_unavail = int((s == "Unknown (NP unavailable)").sum())
-    unk_skip   = int((s == "Unknown (NP skipped)").sum())
+    unk_skip = int((s == "Unknown (NP skipped)").sum())
     unk_notsel = int((s == "Unknown (NP not selected)").sum())
     return {
         "Natural Product": np_count,
@@ -90,7 +101,7 @@ def compound_type_breakdown(result_df: pd.DataFrame) -> dict:
         "Unknown": unk_unavail + unk_skip + unk_notsel,
         "unknown_breakdown": {
             "NP unavailable": unk_unavail,
-            "NP skipped":     unk_skip,
+            "NP skipped": unk_skip,
             "NP not selected": unk_notsel,
         },
     }
@@ -100,4 +111,4 @@ def failure_rows(result_df: pd.DataFrame) -> list[dict]:
     """Rows whose Status starts with '✗'. Used by the conditional Failure section
     of the stats panel."""
     failed = result_df[result_df["Status"].astype(str).str.startswith("✗")]
-    return failed[["#", "Name", "Status", "Notes"]].to_dict(orient="records")
+    return failed[["#", "Name", "Status", "Notes"]].to_dict(orient="records")  # pyright: ignore[reportCallIssue, reportAttributeAccessIssue]

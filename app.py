@@ -45,7 +45,11 @@ from utils.molecule_io import (
     parse_row_with_mapping,
     parse_table_with_mapping,
 )
-from utils.pubchem import cached_resolve_one_factory, resolve_batch, verify_batch_endpoint
+from utils.pubchem import (
+    cached_resolve_one_factory,
+    resolve_batch,
+    verify_batch_endpoint,
+)
 from utils.stats import (
     classyfire_hierarchy,
     compound_type_breakdown,
@@ -99,6 +103,7 @@ for k, v in _DEFAULTS.items():
 # Sidebar
 # --------------------------------------------------------------------------- #
 
+
 def _render_sidebar() -> ServiceSel:
     with st.sidebar:
         st.header("Classification services")
@@ -110,7 +115,11 @@ def _render_sidebar() -> ServiceSel:
         services = st.segmented_control(
             "Services",
             options=["both", "classyfire", "npclassifier"],
-            format_func=lambda x: {"both": "Both", "classyfire": "ClassyFire", "npclassifier": "NPClassifier"}[x],
+            format_func=lambda x: {
+                "both": "Both",
+                "classyfire": "ClassyFire",
+                "npclassifier": "NPClassifier",
+            }[x],
             default=st.session_state["services"],
             disabled=st.session_state["is_classifying"],
             label_visibility="collapsed",
@@ -121,9 +130,11 @@ def _render_sidebar() -> ServiceSel:
         snap = get_circuit_snapshot()
         any_open = False
         chips = []
-        for label, prefix in [("classyfire_gnps", "CF·GNPS"),
-                               ("classyfire_wishart", "CF·Wishart"),
-                               ("npclassifier", "NP")]:
+        for label, prefix in [
+            ("classyfire_gnps", "CF·GNPS"),
+            ("classyfire_wishart", "CF·Wishart"),
+            ("npclassifier", "NP"),
+        ]:
             c = snap.get(label, {})
             failures = c.get("failures", 0)
             threshold = c.get("threshold", 3)
@@ -139,7 +150,9 @@ def _render_sidebar() -> ServiceSel:
 
         if services in ("both", "npclassifier"):
             with st.popover("ℹ PubChem"):
-                st.markdown("Used to resolve InChIKey → SMILES so NPClassifier can run on InChIKey-only rows.")
+                st.markdown(
+                    "Used to resolve InChIKey → SMILES so NPClassifier can run on InChIKey-only rows."
+                )
             st.checkbox(
                 "Resolve InChIKeys via PubChem",
                 value=st.session_state["use_pubchem"],
@@ -147,22 +160,32 @@ def _render_sidebar() -> ServiceSel:
                 key="use_pubchem",
             )
 
-        cf_open = (
-            snap.get("classyfire_gnps", {}).get("failures", 0) >= snap.get("classyfire_gnps", {}).get("threshold", 3)
-            and snap.get("classyfire_wishart", {}).get("failures", 0) >= snap.get("classyfire_wishart", {}).get("threshold", 3)
-        )
-        np_open = snap.get("npclassifier", {}).get("failures", 0) >= snap.get("npclassifier", {}).get("threshold", 3)
+        cf_open = snap.get("classyfire_gnps", {}).get("failures", 0) >= snap.get(
+            "classyfire_gnps", {}
+        ).get("threshold", 3) and snap.get("classyfire_wishart", {}).get(
+            "failures", 0
+        ) >= snap.get("classyfire_wishart", {}).get("threshold", 3)
+        np_open = snap.get("npclassifier", {}).get("failures", 0) >= snap.get(
+            "npclassifier", {}
+        ).get("threshold", 3)
         if cf_open and services in ("both", "classyfire"):
-            st.warning("ClassyFire is currently unavailable (both endpoints in cooldown). Switch to NPClassifier only.")
+            st.warning(
+                "ClassyFire is currently unavailable (both endpoints in cooldown). Switch to NPClassifier only."
+            )
         if np_open and services in ("both", "npclassifier"):
-            st.warning("NPClassifier is currently unavailable. Switch to ClassyFire only.")
+            st.warning(
+                "NPClassifier is currently unavailable. Switch to ClassyFire only."
+            )
 
+    if services not in ("both", "classyfire", "npclassifier"):
+        return "both"
     return services
 
 
 # --------------------------------------------------------------------------- #
 # Single-molecule tab helpers
 # --------------------------------------------------------------------------- #
+
 
 @st.fragment
 def _render_live_preview(input_value: str) -> None:
@@ -281,8 +304,9 @@ def _render_single_tab(services: ServiceSel) -> None:
             key="single_input",
             placeholder="e.g. CC(=O)Oc1ccccc1C(=O)O",
         )
-        clicked = st.button("Classify", type="primary",
-                            disabled=st.session_state["is_classifying"])
+        clicked = st.button(
+            "Classify", type="primary", disabled=st.session_state["is_classifying"]
+        )
     with col_preview:
         _render_live_preview(raw or "")
 
@@ -302,7 +326,9 @@ def _render_single_tab(services: ServiceSel) -> None:
         with st.spinner("Resolving InChIKey via PubChem…", show_time=True):
             smiles = _cached_resolve_one(inchikey)
         if not smiles:
-            st.warning("PubChem could not resolve this InChIKey to SMILES; running ClassyFire only.")
+            st.warning(
+                "PubChem could not resolve this InChIKey to SMILES; running ClassyFire only."
+            )
 
     async def _run():
         async with create_classifier_client() as client:
@@ -316,7 +342,8 @@ def _render_single_tab(services: ServiceSel) -> None:
     st.markdown("### Result")
     st.dataframe(
         [{**result, "SMILES": smiles or "", "InChIKey": inchikey or ""}],
-        hide_index=True, use_container_width=True,
+        hide_index=True,
+        use_container_width=True,
     )
     if st.button("🔍 Expand structure"):
         _show_structure_dialog(smiles, inchikey)
@@ -326,6 +353,7 @@ def _render_single_tab(services: ServiceSel) -> None:
 # Batch tab helpers
 # --------------------------------------------------------------------------- #
 
+
 def _coverage_panel(
     df: pd.DataFrame,
     mapping: ColumnMapping,
@@ -333,14 +361,34 @@ def _coverage_panel(
     use_pubchem: bool,
 ) -> None:
     n = len(df)
-    smi_n = int(df[mapping.smiles_col].astype(str).str.strip().ne("").sum()) if mapping.smiles_col else 0
-    inchi_n = int(df[mapping.inchi_col].astype(str).str.strip().ne("").sum()) if mapping.inchi_col else 0
-    ik_n = int(df[mapping.inchikey_col].astype(str).str.strip().ne("").sum()) if mapping.inchikey_col else 0
+    smi_n = (
+        int(df[mapping.smiles_col].astype(str).str.strip().ne("").sum())
+        if mapping.smiles_col
+        else 0
+    )
+    inchi_n = (
+        int(df[mapping.inchi_col].astype(str).str.strip().ne("").sum())
+        if mapping.inchi_col
+        else 0
+    )
+    ik_n = (
+        int(df[mapping.inchikey_col].astype(str).str.strip().ne("").sum())
+        if mapping.inchikey_col
+        else 0
+    )
     ready_local = smi_n + inchi_n
     if mapping.inchikey_col:
-        smi_blank = (df[mapping.smiles_col].astype(str).str.strip() == "") if mapping.smiles_col else pd.Series(True, index=df.index)
-        ic_blank = (df[mapping.inchi_col].astype(str).str.strip() == "") if mapping.inchi_col else pd.Series(True, index=df.index)
-        ik_present = (df[mapping.inchikey_col].astype(str).str.strip() != "")
+        smi_blank = (
+            (df[mapping.smiles_col].astype(str).str.strip() == "")
+            if mapping.smiles_col
+            else pd.Series(True, index=df.index)
+        )
+        ic_blank = (
+            (df[mapping.inchi_col].astype(str).str.strip() == "")
+            if mapping.inchi_col
+            else pd.Series(True, index=df.index)
+        )
+        ik_present = df[mapping.inchikey_col].astype(str).str.strip() != ""
         needs_pubchem = int((smi_blank & ic_blank & ik_present).sum())
     else:
         needs_pubchem = 0
@@ -349,16 +397,16 @@ def _coverage_panel(
     if services == "both":
         suffix = (
             f"{ready_local} ready locally · {needs_pubchem} need PubChem (will attempt) · CF runs on all {n}"
-            if use_pubchem else
-            f"{ready_local} ready locally · {needs_pubchem} will run ClassyFire only (PubChem off)"
+            if use_pubchem
+            else f"{ready_local} ready locally · {needs_pubchem} will run ClassyFire only (PubChem off)"
         )
     elif services == "classyfire":
         suffix = f"{n} ready locally — no PubChem needed"
     else:
         suffix = (
             f"{ready_local} ready locally · {needs_pubchem} need PubChem (will attempt)"
-            if use_pubchem else
-            f"{ready_local} will run · {needs_pubchem} skipped (PubChem off) — toggle PubChem or add ClassyFire"
+            if use_pubchem
+            else f"{ready_local} will run · {needs_pubchem} skipped (PubChem off) — toggle PubChem or add ClassyFire"
         )
     st.caption(suffix)
 
@@ -379,12 +427,15 @@ def _run_batch(df: pd.DataFrame, mapping: ColumnMapping, services: ServiceSel) -
 
         if services in ("both", "npclassifier") and use_pubchem:
             ik_needed = [
-                p.inchikey for p in parsed_rows
+                p.inchikey
+                for p in parsed_rows
                 if p.inchikey and not p.smiles and INCHIKEY_RE.match(p.inchikey)
             ]
             if ik_needed:
                 pubchem_attempted = len(ik_needed)
-                status.update(label=f"Resolving {pubchem_attempted} InChIKeys via PubChem…")
+                status.update(
+                    label=f"Resolving {pubchem_attempted} InChIKeys via PubChem…"
+                )
                 async with create_classifier_client() as client:
                     await verify_batch_endpoint(client)
                     resolved_map = await resolve_batch(client, ik_needed)
@@ -393,7 +444,9 @@ def _run_batch(df: pd.DataFrame, mapping: ColumnMapping, services: ServiceSel) -
                         p.smiles = resolved_map[p.inchikey]
                         pubchem_resolved += 1
 
-        status.update(label=f"Calling classifiers ({len(parsed_rows)} rows, concurrency 4)…")
+        status.update(
+            label=f"Calling classifiers ({len(parsed_rows)} rows, concurrency 4)…"
+        )
         rows_for_call = [(p.smiles or "", p.inchikey or "") for p in parsed_rows]
 
         def _on_progress(done: int, total: int) -> None:
@@ -402,7 +455,12 @@ def _run_batch(df: pd.DataFrame, mapping: ColumnMapping, services: ServiceSel) -
         async with create_classifier_client() as client:
             try:
                 cls_results = await asyncio.wait_for(
-                    classify_many(client, rows_for_call, services=services, on_progress=_on_progress),
+                    classify_many(
+                        client,
+                        rows_for_call,
+                        services=services,
+                        on_progress=_on_progress,
+                    ),
                     timeout=BATCH_WALLCLOCK_BUDGET_SEC,
                 )
             except asyncio.TimeoutError:
@@ -419,11 +477,17 @@ def _run_batch(df: pd.DataFrame, mapping: ColumnMapping, services: ServiceSel) -
     rows_out = []
     for i, (p, c) in enumerate(zip(parsed_rows, cls_results)):
         if p.parse_error == "rdkit_timeout":
-            status_str, notes = "✗ rdkit_timeout", "RDKit conversion timed out — likely a pathological structure"
+            status_str, notes = (
+                "✗ rdkit_timeout",
+                "RDKit conversion timed out — likely a pathological structure",
+            )
         elif p.parse_error:
             status_str, notes = "✗ failed", p.parse_error
         elif c is None:
-            status_str, notes = "✗ batch_timeout", "pending when batch exceeded 10-min budget"
+            status_str, notes = (
+                "✗ batch_timeout",
+                "pending when batch exceeded 10-min budget",
+            )
         else:
             cf_ok = bool(c.get("Kingdom"))
             np_ok = bool(c.get("NP_Pathway"))
@@ -435,44 +499,57 @@ def _run_batch(df: pd.DataFrame, mapping: ColumnMapping, services: ServiceSel) -
                 else:
                     status_str, notes = "✗ failed", "no classification returned"
             elif services == "classyfire":
-                status_str, notes = ("✓ ok", "") if cf_ok else ("✗ failed", "cf_unavailable")
+                status_str, notes = (
+                    ("✓ ok", "") if cf_ok else ("✗ failed", "cf_unavailable")
+                )
             else:
                 if not p.smiles:
                     status_str, notes = "⚠ partial", "np_skipped_no_smiles"
                 else:
-                    status_str, notes = ("✓ ok", "") if np_ok else ("✗ failed", "np_unavailable")
+                    status_str, notes = (
+                        ("✓ ok", "") if np_ok else ("✗ failed", "np_unavailable")
+                    )
 
-        rows_out.append({
-            "#": i,
-            "Name": p.name or "",
-            "Source": p.source,
-            "SMILES": p.smiles or "",
-            "InChIKey": p.inchikey or "",
-            "Status": status_str,
-            # ClassyFire columns — present even for npclassifier-only runs (empty strings)
-            "CF: Kingdom":             (c or {}).get("Kingdom", ""),
-            "CF: Superclass":          (c or {}).get("Superclass", ""),
-            "CF: Class":               (c or {}).get("Class", ""),
-            "CF: Subclass":            (c or {}).get("Subclass", ""),
-            "CF: Direct Parent":       (c or {}).get("Direct_Parent", ""),
-            "CF: Molecular Framework": (c or {}).get("Molecular_Framework", ""),
-            "CF: ChEMONT (Class)":     (c or {}).get("ChEMONT_ID_Class", ""),
-            # NPClassifier columns — present even for classyfire-only runs (empty strings)
-            "NP: Pathway":             (c or {}).get("NP_Pathway", ""),
-            "NP: Superclass":          (c or {}).get("NP_Superclass", ""),
-            "NP: Class":               (c or {}).get("NP_Class", ""),
-            "NP: Glycoside":           bool((c or {}).get("NP_isglycoside", False)),
-            "Compound Type":           (c or {}).get("Compound_Type", "Unknown (NP unavailable)"),
-            "Notes":                   notes,
-        })
+        rows_out.append(
+            {
+                "#": i,
+                "Name": p.name or "",
+                "Source": p.source,
+                "SMILES": p.smiles or "",
+                "InChIKey": p.inchikey or "",
+                "Status": status_str,
+                # ClassyFire columns — present even for npclassifier-only runs (empty strings)
+                "CF: Kingdom": (c or {}).get("Kingdom", ""),
+                "CF: Superclass": (c or {}).get("Superclass", ""),
+                "CF: Class": (c or {}).get("Class", ""),
+                "CF: Subclass": (c or {}).get("Subclass", ""),
+                "CF: Direct Parent": (c or {}).get("Direct_Parent", ""),
+                "CF: Molecular Framework": (c or {}).get("Molecular_Framework", ""),
+                "CF: ChEMONT (Class)": (c or {}).get("ChEMONT_ID_Class", ""),
+                # NPClassifier columns — present even for classyfire-only runs (empty strings)
+                "NP: Pathway": (c or {}).get("NP_Pathway", ""),
+                "NP: Superclass": (c or {}).get("NP_Superclass", ""),
+                "NP: Class": (c or {}).get("NP_Class", ""),
+                "NP: Glycoside": bool((c or {}).get("NP_isglycoside", False)),
+                "Compound Type": (c or {}).get(
+                    "Compound_Type", "Unknown (NP unavailable)"
+                ),
+                "Notes": notes,
+            }
+        )
 
     result_df = pd.DataFrame(rows_out)
     st.session_state["batch_result"] = result_df
-    st.session_state["batch_pubchem_stats"] = {"attempted": pubchem_attempted, "resolved": pubchem_resolved}
+    st.session_state["batch_pubchem_stats"] = {
+        "attempted": pubchem_attempted,
+        "resolved": pubchem_resolved,
+    }
     st.session_state["is_classifying"] = False
     elapsed = time.perf_counter() - t0
     n_failed = int(result_df["Status"].astype(str).str.startswith("✗").sum())
-    status.update(label=f"Classified {len(result_df)} rows in {elapsed:.1f}s.", state="complete")
+    status.update(
+        label=f"Classified {len(result_df)} rows in {elapsed:.1f}s.", state="complete"
+    )
     st.toast(f"Classified {len(result_df)} rows in {elapsed:.1f}s", icon="✅")
     if n_failed:
         st.toast(f"⚠ {n_failed} rows failed", icon="⚠️")
@@ -495,7 +572,9 @@ def _render_result_table(result_df: pd.DataFrame) -> None:
         key="image_toggle",
     )
     if disabled:
-        st.caption(f"Image rendering disabled for batches >{HARD_IMAGE_CAP} rows. Filter first, then enable.")
+        st.caption(
+            f"Image rendering disabled for batches >{HARD_IMAGE_CAP} rows. Filter first, then enable."
+        )
 
     # Substring search + Status multiselect (replaces dataframe_explorer per gate 4).
     c1, c2 = st.columns([2, 1])
@@ -507,7 +586,13 @@ def _render_result_table(result_df: pd.DataFrame) -> None:
             label_visibility="collapsed",
         )
     with c2:
-        all_statuses = ["✓ ok", "⚠ partial", "✗ failed", "✗ batch_timeout", "✗ rdkit_timeout"]
+        all_statuses = [
+            "✓ ok",
+            "⚠ partial",
+            "✗ failed",
+            "✗ batch_timeout",
+            "✗ rdkit_timeout",
+        ]
         status_filter = st.multiselect(
             "Status",
             options=all_statuses,
@@ -519,31 +604,39 @@ def _render_result_table(result_df: pd.DataFrame) -> None:
     filtered = result_df
     if search:
         needle = search.lower()
-        cols_to_search = [c for c in ("Name", "SMILES", "InChIKey") if c in filtered.columns]
+        cols_to_search = [
+            c for c in ("Name", "SMILES", "InChIKey") if c in filtered.columns
+        ]
         if cols_to_search:
             mask = pd.concat(
-                [filtered[c].astype(str).str.lower().str.contains(needle, na=False, regex=False)
-                 for c in cols_to_search],
+                [
+                    filtered[c]
+                    .astype(str)
+                    .str.lower()
+                    .str.contains(needle, na=False, regex=False)
+                    for c in cols_to_search
+                ],
                 axis=1,
             ).any(axis=1)
-            filtered = filtered[mask]
-    if status_filter and "Status" in filtered.columns:
-        filtered = filtered[filtered["Status"].isin(status_filter)]
+            filtered = filtered.loc[mask]  # pyright: ignore[reportAttributeAccessIssue]
+    if status_filter and "Status" in filtered.columns:  # pyright: ignore[reportAttributeAccessIssue]
+        filtered = filtered.loc[filtered["Status"].isin(status_filter)]  # pyright: ignore[reportAttributeAccessIssue]
     st.caption(f"Showing {len(filtered)} of {len(result_df)} rows.")
 
-    display_df = filtered.copy()
+    display_df = filtered.copy()  # pyright: ignore[reportAttributeAccessIssue]
     if image_on:
         display_df.insert(3, "Structure", display_df["SMILES"].map(_smiles_to_data_uri))
 
     col_config: dict = {
-        "Structure":     st.column_config.ImageColumn("Structure", width="small"),
-        "SMILES":        st.column_config.TextColumn("SMILES", width="medium"),
-        "InChIKey":      st.column_config.TextColumn("InChIKey", width="medium"),
+        "Structure": st.column_config.ImageColumn("Structure", width="small"),
+        "SMILES": st.column_config.TextColumn("SMILES", width="medium"),
+        "InChIKey": st.column_config.TextColumn("InChIKey", width="medium"),
         "NP: Glycoside": st.column_config.CheckboxColumn("NP: Glycoside"),
     }
     if "CF: ChEMONT (Class)" in display_df.columns:
         col_config["CF: ChEMONT (Class)"] = st.column_config.LinkColumn(
-            "CF: ChEMONT (Class)", display_text=r"(.*)",
+            "CF: ChEMONT (Class)",
+            display_text=r"(.*)",
             help="Click to view ontology entry on ClassyFire",
         )
         display_df["CF: ChEMONT (Class)"] = display_df["CF: ChEMONT (Class)"].map(
@@ -551,12 +644,15 @@ def _render_result_table(result_df: pd.DataFrame) -> None:
         )
 
     event = st.dataframe(
-        display_df, column_config=col_config,
-        on_select="rerun", selection_mode="single-row",
-        hide_index=True, use_container_width=True,
+        display_df,
+        column_config=col_config,
+        on_select="rerun",
+        selection_mode="single-row",
+        hide_index=True,
+        use_container_width=True,
     )
-    if event.selection.rows:
-        idx = event.selection.rows[0]
+    if event.selection.rows:  # pyright: ignore[reportAttributeAccessIssue]
+        idx = event.selection.rows[0]  # pyright: ignore[reportAttributeAccessIssue]
         sel = display_df.iloc[idx]
         _show_structure_dialog(sel.get("SMILES") or None, sel.get("InChIKey") or None)
 
@@ -599,14 +695,18 @@ def _render_stats_panel(result_df: pd.DataFrame) -> None:
 
 
 def _render_downloads(result_df: pd.DataFrame, source_filename: str) -> None:
-    stem = source_filename.rsplit(".", 1)[0] if "." in source_filename else source_filename
+    stem = (
+        source_filename.rsplit(".", 1)[0] if "." in source_filename else source_filename
+    )
     ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
     base = f"{stem}_classified_{ts}"
 
     export_df = result_df.copy()
     if "Structure" in export_df.columns:
         export_df = export_df.drop(columns=["Structure"])
-    assert "Structure" not in export_df.columns, "image column must be dropped before export"
+    assert "Structure" not in export_df.columns, (
+        "image column must be dropped before export"
+    )
 
     csv_bytes = export_df.to_csv(index=False).encode()
     xlsx_buf = BytesIO()
@@ -616,12 +716,15 @@ def _render_downloads(result_df: pd.DataFrame, source_filename: str) -> None:
     c1, c2 = st.columns(2)
     with c1:
         st.download_button(
-            "⬇ Download CSV", data=csv_bytes,
-            file_name=f"{base}.csv", mime="text/csv",
+            "⬇ Download CSV",
+            data=csv_bytes,
+            file_name=f"{base}.csv",
+            mime="text/csv",
         )
     with c2:
         st.download_button(
-            "⬇ Download XLSX", data=xlsx_bytes,
+            "⬇ Download XLSX",
+            data=xlsx_bytes,
             file_name=f"{base}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
@@ -653,7 +756,9 @@ def _render_batch_tab(services: ServiceSel) -> None:
     # load_table signature: (file_bytes: bytes, filename: str) — bytes first.
     df = load_table(file_bytes, uploaded.name)
     if len(df) > MAX_BATCH_ROWS:
-        st.error(f"Maximum batch size is {MAX_BATCH_ROWS} rows. Split the file and run multiple batches.")
+        st.error(
+            f"Maximum batch size is {MAX_BATCH_ROWS} rows. Split the file and run multiple batches."
+        )
         return
 
     detected = st.session_state.get("batch_mapping") or detect_column_mappings(df)
@@ -666,11 +771,31 @@ def _render_batch_tab(services: ServiceSel) -> None:
 
     c1, c2 = st.columns(2)
     with c1:
-        name_col    = st.selectbox("Compound Name (optional)", options, index=_idx(detected.name_col),    key="map_name")
-        smiles_col  = st.selectbox("SMILES column (optional)", options, index=_idx(detected.smiles_col),  key="map_smi")
+        name_col = st.selectbox(
+            "Compound Name (optional)",
+            options,
+            index=_idx(detected.name_col),
+            key="map_name",
+        )
+        smiles_col = st.selectbox(
+            "SMILES column (optional)",
+            options,
+            index=_idx(detected.smiles_col),
+            key="map_smi",
+        )
     with c2:
-        inchi_col    = st.selectbox("InChI column (optional)",    options, index=_idx(detected.inchi_col),    key="map_ic")
-        inchikey_col = st.selectbox("InChIKey column (optional)", options, index=_idx(detected.inchikey_col), key="map_ik")
+        inchi_col = st.selectbox(
+            "InChI column (optional)",
+            options,
+            index=_idx(detected.inchi_col),
+            key="map_ic",
+        )
+        inchikey_col = st.selectbox(
+            "InChIKey column (optional)",
+            options,
+            index=_idx(detected.inchikey_col),
+            key="map_ik",
+        )
 
     mapping = ColumnMapping(
         name_col=None if name_col == none_label else name_col,
@@ -689,7 +814,11 @@ def _render_batch_tab(services: ServiceSel) -> None:
     # Pre-classify validation: parse first 5 rows
     if st.button("Validate sample (first 5 rows)"):
         sample = df.head(5)
-        oks = sum(1 for _, r in sample.iterrows() if parse_row_with_mapping(r, mapping).source != "none")
+        oks = sum(
+            1
+            for _, r in sample.iterrows()
+            if parse_row_with_mapping(r, mapping).source != "none"
+        )
         st.info(f"{oks}/{len(sample)} sample rows parsed OK")
 
     if len(df) > 500:
@@ -699,7 +828,9 @@ def _render_batch_tab(services: ServiceSel) -> None:
             "Image rendering disabled by default above 100 rows."
         )
 
-    if st.button("Classify all", type="primary", disabled=st.session_state["is_classifying"]):
+    if st.button(
+        "Classify all", type="primary", disabled=st.session_state["is_classifying"]
+    ):
         _run_batch(df, mapping, services)
 
     if st.session_state.get("batch_result") is not None:
