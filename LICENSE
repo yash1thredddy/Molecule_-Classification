@@ -1,0 +1,130 @@
+PROPRIETARY SOFTWARE LICENSE — ALL RIGHTS RESERVED
+
+Copyright (c) 2026 Yashwanth Reddy Dasari.
+All Rights Reserved.
+
+This software ("Molecule Classification") was developed at the
+University of Illinois at Chicago under the academic supervision of
+Dr. Guido F. Pauli. The source code is made publicly viewable on its
+hosting repository solely for the purposes of academic evaluation, peer
+review, and reproducibility of published research results.
+
+Public visibility of the source code on a hosting repository (including,
+but not limited to, GitHub, GitLab, or Bitbucket) does NOT grant any
+license, express or implied, to use, copy, modify, or redistribute the
+software.
+
+
+1. PERMITTED USE
+
+   You may, without prior written permission of the copyright holder:
+
+   (a) View, read, and study the source code for personal, academic,
+       and non-commercial educational purposes.
+
+   (b) Use the publicly-deployed instance of the application (if any)
+       to classify molecules through its user interface, subject to
+       the rate limits and usage policies of the upstream services on
+       which this software depends (NPClassifier, ClassyFire, PubChem).
+
+   (c) Cite this software in academic publications, presentations, or
+       teaching materials, using the citation format described in the
+       project README.
+
+
+2. PROHIBITED USE
+
+   You may NOT, without prior written permission of the copyright
+   holder:
+
+   (a) Copy, clone, fork, redistribute, sublicense, sell, rent, lease,
+       or otherwise transfer this software or any portion of it
+       (including source code, configuration files, build artifacts,
+       generated visualizations, exported results, or screenshots) to
+       any third party.
+
+   (b) Modify, adapt, translate, port, decompile, disassemble,
+       reverse-engineer, or create derivative works based on this
+       software, in whole or in part.
+
+   (c) Re-host, re-deploy, mirror, embed, or otherwise make the
+       application available as a service or product to anyone other
+       than yourself.
+
+   (d) Use this software, its source code, its configuration, or any
+       of its output for any commercial purpose, including for-profit
+       research, paid services, paid teaching, or any activity from
+       which you or your organisation derives revenue.
+
+   (e) Use this software, its source code, or any of its output
+       (including classification results) as training data, fine-tuning
+       data, evaluation data, or context material for any machine
+       learning model — including large language models, embedding
+       models, classifiers, or generative systems — whether for
+       commercial or non-commercial purposes.
+
+   (f) Remove, alter, or obscure any copyright notice, license terms,
+       author attribution, or citation block contained in the software
+       or its accompanying documentation.
+
+
+3. UPSTREAM SERVICES
+
+   This software calls third-party public APIs that are NOT covered by
+   this license, including but not limited to:
+
+   - NPClassifier      https://npclassifier.gnps2.org
+   - ClassyFire        http://classyfire.wishartlab.com
+   - PubChem           https://pubchem.ncbi.nlm.nih.gov
+
+   Users are responsible for complying with the published terms of
+   service, fair-use policies, and citation requirements of each
+   upstream provider. The copyright holder of this software accepts no
+   responsibility for the availability, accuracy, or licensing of
+   third-party services.
+
+
+4. NO WARRANTY
+
+   THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+   NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE
+   FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+   CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION
+   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+5. CLASSIFICATION-ACCURACY DISCLAIMER
+
+   This software is a research-grade user interface to public
+   cheminformatics services. Classification results displayed by the
+   application are produced by NPClassifier and ClassyFire and are NOT
+   independently verified by this software. The copyright holder makes
+   no representation, warranty, or guarantee regarding the correctness,
+   completeness, or fitness for purpose of any classification result.
+
+   Classification results from this software MUST NOT be used as the
+   sole basis for any safety, regulatory, clinical, medical,
+   environmental, dietary, commercial, or legal decision.
+
+
+6. PERMISSION REQUESTS
+
+   For licensing inquiries, requests for permission to use this
+   software outside the bounds of Section 1, or any other matter
+   relating to these terms, please contact the author through:
+
+       Department of Pharmaceutical Sciences,
+       University of Illinois at Chicago.
+
+
+7. TERMINATION
+
+   Any breach of the terms of this license automatically and
+   immediately terminates the permitted use granted under Section 1.
+   Upon termination, you must cease all use of the software and destroy
+   any copies in your possession or control.
+
+
+END OF LICENSE.
