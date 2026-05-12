@@ -179,25 +179,201 @@
     let suppressInputDispatch = false;  // ignore text-box events during programmatic writes
     let suppressCanvasDispatch = false; // ignore canvas events during programmatic writes
 
+    // ---------------- Live-resolve (InChI / InChIKey → SMILES) -----------
+    // OCL JS has no InChI parser and InChIKey is a SHA-256-derived hash, so
+    // the canvas can't render either format from local OCL alone.
+    //
+    //   InChI    → RDKit-JS (WASM, lazy-loaded on first use). Mirrors the
+    //              Python-side path (utils/molecule_io.py uses RDKit too), so
+    //              the live preview and the Classify result agree byte-for-byte
+    //              when possible. PubChem remains as a network fallback if
+    //              the WASM module fails to load (CDN down, blocked, etc.).
+    //   InChIKey → PubChem only. An InChIKey is irreversible by construction
+    //              (cryptographic hash); no client library can reverse it.
+    //              Mirrors utils/pubchem.py's field-fallback chain.
+    const PUBCHEM_BASE = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound";
+    const PUBCHEM_PROPS = "IsomericSMILES,SMILES,CanonicalSMILES,ConnectivitySMILES";
+    const SMILES_FALLBACK = ["IsomericSMILES", "SMILES", "CanonicalSMILES", "ConnectivitySMILES"];
+    const RDKIT_SRC = "https://unpkg.com/@rdkit/rdkit/dist/RDKit_minimal.js";
+    const RESOLVE_DEBOUNCE_MS = 500;
+    let resolveSeq = 0;          // monotonically bumped; older fetches drop their results
+    let resolveTimer = null;     // pending debounce timer
+    let rdkitPromise = null;     // singleton: WASM is loaded at most once, on first InChI
+
+    function extractSmilesFromProps(props) {
+      if (!props) return null;
+      for (const f of SMILES_FALLBACK) {
+        const v = props[f];
+        if (v && String(v).trim()) return String(v).trim();
+      }
+      return null;
+    }
+
+    async function pubchemFromInchiKey(key) {
+      const url = `${PUBCHEM_BASE}/inchikey/${encodeURIComponent(key)}/property/${PUBCHEM_PROPS}/JSON`;
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      return extractSmilesFromProps(data?.PropertyTable?.Properties?.[0]);
+    }
+
+    async function pubchemFromInchi(inchi) {
+      const body = new URLSearchParams();
+      body.set("inchi", inchi);
+      const resp = await fetch(`${PUBCHEM_BASE}/inchi/property/${PUBCHEM_PROPS}/JSON`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString(),
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      return extractSmilesFromProps(data?.PropertyTable?.Properties?.[0]);
+    }
+
+    // RDKit-JS ships as a classic UMD bundle exposing window.initRDKitModule.
+    // We're inside an ES module, so we inject a <script> tag and wait for it.
+    // Promise caching guarantees the WASM is fetched/initialised exactly once;
+    // a failed load rejects forever so subsequent callers fall through to
+    // PubChem without retrying the CDN every keystroke.
+    function loadRdkit() {
+      if (rdkitPromise) return rdkitPromise;
+      rdkitPromise = new Promise((resolve, reject) => {
+        if (window.RDKit) { resolve(window.RDKit); return; }
+        const script = document.createElement("script");
+        script.src = RDKIT_SRC;
+        script.async = true;
+        script.onload = () => {
+          if (!window.initRDKitModule) {
+            reject(new Error("initRDKitModule missing after script load"));
+            return;
+          }
+          window.initRDKitModule()
+            .then((mod) => { window.RDKit = mod; resolve(mod); })
+            .catch(reject);
+        };
+        script.onerror = () => reject(new Error("rdkit script load failed"));
+        document.head.appendChild(script);
+      });
+      return rdkitPromise;
+    }
+
+    // RDKit returns a non-null mol with is_valid()===false for partially-
+    // parseable InChI. Calling get_smiles() on that produces garbage, so
+    // gate on is_valid first. Always .delete() — WASM heap leak otherwise.
+    async function rdkitFromInchi(inchi) {
+      const RDKit = await loadRdkit();
+      const mol = RDKit.get_mol(inchi);
+      if (!mol) return null;
+      try {
+        if (typeof mol.is_valid === "function" && !mol.is_valid()) return null;
+        const smi = mol.get_smiles();
+        return (smi && String(smi).trim()) || null;
+      } finally {
+        try { mol.delete(); } catch (_) {}
+      }
+    }
+
+    // InChI resolution: RDKit-JS primary, PubChem fallback.
+    // We fall through to PubChem on BOTH infrastructure failure (WASM didn't
+    // load) AND semantic failure (RDKit returned null/invalid). The latter
+    // case is what trips up large natural-product InChIs — RDKit's parser is
+    // stricter than PubChem's resolver, which can normalize and look up by
+    // partial-layer matches that RDKit refuses.
+    async function resolveInchi(inchi) {
+      try {
+        const smi = await rdkitFromInchi(inchi);
+        if (smi) return smi;
+      } catch (_) { /* RDKit unavailable — fall through */ }
+      return await pubchemFromInchi(inchi);
+    }
+
+    function scheduleResolve(kind, value) {
+      if (resolveTimer) clearTimeout(resolveTimer);
+      const mySeq = ++resolveSeq;
+      setInputValidity(`resolving-${kind}`);
+      resolveTimer = setTimeout(() => runResolve(kind, value, mySeq), RESOLVE_DEBOUNCE_MS);
+    }
+
+    async function runResolve(kind, value, mySeq) {
+      let smiles = null;
+      try {
+        smiles = kind === "inchikey"
+          ? await pubchemFromInchiKey(value)
+          : await resolveInchi(value);
+      } catch (_) {
+        smiles = null;
+      }
+      // Stale-response guard: a newer keystroke has already started its own fetch.
+      if (mySeq !== resolveSeq) return;
+      if (!smiles || !editor) {
+        suppressCanvasDispatch = true;
+        clearEditorMolecule();
+        suppressCanvasDispatch = false;
+        setInputValidity(`unresolved-${kind}`);
+        return;
+      }
+      try {
+        const mol = Molecule.fromSmiles(smiles);
+        suppressCanvasDispatch = true;
+        editor.setMolecule(mol);
+        suppressCanvasDispatch = false;
+        setInputValidity(`resolved-${kind}`);
+      } catch (_) {
+        setInputValidity(`unresolved-${kind}`);
+      }
+    }
+
+    function cancelPendingResolve() {
+      if (resolveTimer) {
+        clearTimeout(resolveTimer);
+        resolveTimer = null;
+      }
+      resolveSeq++; // invalidate any in-flight fetch
+    }
+
     // ---------------- Helpers -------------------------------------------
+    // InChI/InChIKey grammar is pure ASCII. Pasting from PDFs or typeset docs
+    // often substitutes ASCII '-' (U+002D) with typographic dashes — figure
+    // dash (U+2012), en dash (U+2013), em dash (U+2014), minus sign (U+2212),
+    // hyphen (U+2010), non-breaking hyphen (U+2011), fullwidth hyphen-minus
+    // (U+FF0D), etc. Normalize them all to ASCII '-' before classification
+    // and parsing; otherwise both RDKit and PubChem reject the input.
+    const TYPOGRAPHIC_DASHES = /[‐‑‒–—―−﹘﹣－]/g;
+    function normalizeDashes(s) {
+      return (s || "").replace(TYPOGRAPHIC_DASHES, "-");
+    }
+
     function classifyInput(value) {
-      const v = (value || "").trim();
-      if (!v) return { kind: "empty" };
-      if (INCHIKEY_RE.test(v)) return { kind: "inchikey" };
-      if (v.toLowerCase().startsWith("inchi=")) return { kind: "inchi" };
-      return { kind: "smiles" };
+      const v = normalizeDashes(value).trim();
+      if (!v) return { kind: "empty", normalized: "" };
+      if (INCHIKEY_RE.test(v)) return { kind: "inchikey", normalized: v };
+      if (v.toLowerCase().startsWith("inchi=")) return { kind: "inchi", normalized: v };
+      return { kind: "smiles", normalized: v };
     }
 
     function setInputValidity(state) {
-      input.classList.toggle("invalid", state === "invalid");
-      if (state === "invalid") {
-        inputHint.classList.add("invalid-flag");
+      const isInvalid = state === "invalid";
+      const isUnresolved = state === "unresolved-inchi" || state === "unresolved-inchikey";
+      input.classList.toggle("invalid", isInvalid);
+      inputHint.classList.toggle("invalid-flag", isInvalid || isUnresolved);
+      if (isInvalid) {
         inputHint.textContent = "invalid SMILES — keep typing or draw in the canvas";
       } else if (state === "inchi" || state === "inchikey") {
-        inputHint.classList.remove("invalid-flag");
-        inputHint.textContent = "InChI/InChIKey — canvas will populate after Classify";
+        const label = state === "inchikey" ? "InChIKey" : "InChI";
+        inputHint.textContent = `${label} detected — resolving to draw on canvas`;
+      } else if (state === "resolving-inchi") {
+        inputHint.textContent = "Resolving InChI (RDKit → PubChem fallback)…";
+      } else if (state === "resolving-inchikey") {
+        inputHint.textContent = "Resolving InChIKey via PubChem…";
+      } else if (state === "resolved-inchi") {
+        inputHint.textContent = "Canvas drawn from InChI — Classify to run";
+      } else if (state === "resolved-inchikey") {
+        inputHint.textContent = "Canvas drawn from InChIKey — Classify to run";
+      } else if (state === "unresolved-inchi") {
+        inputHint.textContent = "Couldn't resolve this InChI — Classify still runs server-side";
+      } else if (state === "unresolved-inchikey") {
+        inputHint.textContent = "PubChem couldn't resolve this InChIKey — Classify still runs server-side";
       } else {
-        inputHint.classList.remove("invalid-flag");
         inputHint.textContent = "type or paste — drawing in the canvas updates this automatically";
       }
     }
@@ -213,6 +389,7 @@
       const value = input.value;
       const classified = classifyInput(value);
       if (classified.kind === "empty") {
+        cancelPendingResolve();
         setInputValidity("ok");
         suppressCanvasDispatch = true;
         clearEditorMolecule();
@@ -220,12 +397,16 @@
         return;
       }
       if (classified.kind === "inchikey" || classified.kind === "inchi") {
-        setInputValidity(classified.kind);
-        return; // Canvas can't render these locally; leave it as-is.
+        // Live-resolve: InChI via RDKit-JS (WASM, lazy-loaded; PubChem fallback);
+        // InChIKey via PubChem only. Debounced + sequence-guarded so fast
+        // typing doesn't burn CPU/network or let stale fetches win.
+        scheduleResolve(classified.kind, classified.normalized);
+        return;
       }
-      // SMILES — attempt parse and draw
+      // SMILES — attempt parse and draw locally; cancel any in-flight resolve.
+      cancelPendingResolve();
       try {
-        const mol = Molecule.fromSmiles(value.trim());
+        const mol = Molecule.fromSmiles(classified.normalized);
         suppressCanvasDispatch = true;
         editor.setMolecule(mol);
         suppressCanvasDispatch = false;
